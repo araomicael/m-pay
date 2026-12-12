@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'models.dart';
 import 'storage.dart';
@@ -8,8 +9,13 @@ class PinPad extends StatefulWidget {
   final String title;
   final String? error;
   final ValueChanged<String> onComplete;
+  final int length;
   const PinPad(
-      {super.key, required this.title, this.error, required this.onComplete});
+      {super.key,
+      required this.title,
+      this.error,
+      required this.onComplete,
+      this.length = 6});
   @override
   State<PinPad> createState() => _PinPadState();
 }
@@ -18,9 +24,9 @@ class _PinPadState extends State<PinPad> {
   String pin = '';
 
   void tap(String d) {
-    if (pin.length >= 4) return;
+    if (pin.length >= widget.length) return;
     setState(() => pin += d);
-    if (pin.length == 4) {
+    if (pin.length == widget.length) {
       final p = pin;
       Future.delayed(const Duration(milliseconds: 120), () {
         if (!mounted) return;
@@ -48,7 +54,7 @@ class _PinPadState extends State<PinPad> {
       Text(widget.title, style: Theme.of(context).textTheme.titleMedium),
       const SizedBox(height: 16),
       Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < widget.length; i++)
           Container(
             margin: const EdgeInsets.all(8),
             width: 16,
@@ -130,34 +136,53 @@ class _Frame extends StatelessWidget {
   }
 }
 
-/// Primeira vez: nome + PIN de 4 dígitos (pedido duas vezes).
-class RegisterScreen extends StatefulWidget {
-  final Store store;
-  final VoidCallback onDone;
-  const RegisterScreen({super.key, required this.store, required this.onDone});
-  @override
-  State<RegisterScreen> createState() => _RegisterScreenState();
+/// Aceita 923456789 ou 244923456789 e devolve só dígitos (ou null se inválido).
+String? normalizePhone(String input) {
+  var d = input.replaceAll(RegExp(r'[^0-9]'), '');
+  if (d.length == 9) d = '244$d';
+  if (d.length < 11 || d.length > 15) return null;
+  return d;
 }
 
-class _RegisterScreenState extends State<RegisterScreen> {
+/// Entrar ou criar conta no servidor: telemóvel + PIN de 6 dígitos.
+class AuthScreen extends StatefulWidget {
+  final Store store;
+  final VoidCallback onDone;
+  const AuthScreen({super.key, required this.store, required this.onDone});
+  @override
+  State<AuthScreen> createState() => _AuthScreenState();
+}
+
+class _AuthScreenState extends State<AuthScreen> {
+  final phoneC = TextEditingController();
   final nameC = TextEditingController();
-  int step = 0;
-  String first = '', name = '';
+  bool register = false, busy = false;
+  int step = 0; // 0 dados, 1 PIN, 2 confirmar PIN, 3 código SMS
+  String first = '', phone = '', name = '', pendingPin = '';
   String? error;
+
+  GoTrueClient get _auth => Supabase.instance.client.auth;
 
   @override
   void dispose() {
+    phoneC.dispose();
     nameC.dispose();
     super.dispose();
   }
 
   void next() {
+    final p = normalizePhone(phoneC.text);
+    if (p == null) {
+      setState(() => error = 'Número inválido. Ex.: 923 456 789');
+      return;
+    }
     final n = nameC.text.trim();
-    if (n.length < 2) {
+    if (register && n.length < 2) {
       setState(() => error = 'Escreva o seu nome.');
       return;
     }
     setState(() {
+      phone = p;
       name = n;
       error = null;
       step = 1;
@@ -165,50 +190,166 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Future<void> pinDone(String p) async {
-    if (step == 1) {
+    if (busy) return;
+    if (step == 3) {
+      await verify(p);
+      return;
+    }
+    if (register && step == 1) {
       setState(() {
         first = p;
         error = null;
         step = 2;
       });
-    } else if (p == first) {
-      await widget.store.setUser(name, p);
-      widget.onDone();
-    } else {
+      return;
+    }
+    if (register && p != first) {
       setState(() {
         error = 'Os PINs não coincidem. Tente de novo.';
         step = 1;
       });
+      return;
     }
+    await submit(p);
+  }
+
+  Future<void> submit(String pin) async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      if (register) {
+        final res = await _auth
+            .signUp(phone: '+$phone', password: pin, data: {'full_name': name});
+        if (res.session == null) {
+          // O servidor pede confirmação por SMS.
+          pendingPin = pin;
+          setState(() {
+            busy = false;
+            step = 3;
+          });
+          return;
+        }
+      } else {
+        await _auth.signInWithPassword(phone: '+$phone', password: pin);
+      }
+      await _finish(pin);
+    } on AuthException catch (e) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          error = e.message;
+          step = 1;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          error = 'Sem ligação ao servidor. Tente de novo.';
+          step = 1;
+        });
+      }
+    }
+  }
+
+  Future<void> verify(String code) async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await _auth.verifyOTP(phone: '+$phone', token: code, type: OtpType.sms);
+      await _finish(pendingPin);
+    } on AuthException catch (e) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          error = e.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          error = 'Sem ligação ao servidor.';
+        });
+      }
+    }
+  }
+
+  Future<void> _finish(String pin) async {
+    if (!register) {
+      try {
+        final row = await Supabase.instance.client
+            .from('profiles')
+            .select('full_name')
+            .maybeSingle();
+        name = (row?['full_name'] as String?) ?? '';
+      } catch (_) {}
+    }
+    await widget.store.setUser(name.isEmpty ? phone : name, phone, pin);
+    widget.onDone();
   }
 
   @override
   Widget build(BuildContext context) {
-    return _Frame(
-      subtitle: 'Crie a sua conta',
-      child: step == 0
-          ? Column(children: [
-              SizedBox(
-                width: 300,
-                child: TextField(
-                  controller: nameC,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: InputDecoration(
-                      border: const OutlineInputBorder(),
-                      labelText: 'O seu nome',
-                      errorText: error),
-                ),
-              ),
-              const SizedBox(height: 16),
-              FilledButton(onPressed: next, child: const Text('Continuar')),
-            ])
-          : PinPad(
-              key: ValueKey(step),
-              title: step == 1 ? 'Crie um PIN de 4 dígitos' : 'Confirme o PIN',
-              error: error,
-              onComplete: pinDone,
+    final Widget body;
+    if (busy) {
+      body = const Padding(
+          padding: EdgeInsets.all(40), child: CircularProgressIndicator());
+    } else if (step == 0) {
+      body = Column(children: [
+        SizedBox(
+          width: 300,
+          child: TextField(
+            controller: phoneC,
+            keyboardType: TextInputType.phone,
+            decoration: InputDecoration(
+                border: const OutlineInputBorder(),
+                labelText: 'Número de telemóvel',
+                prefixText: '+244 ',
+                errorText: error),
+          ),
+        ),
+        if (register) ...[
+          const SizedBox(height: 12),
+          SizedBox(
+            width: 300,
+            child: TextField(
+              controller: nameC,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                  border: OutlineInputBorder(), labelText: 'O seu nome'),
             ),
-    );
+          ),
+        ],
+        const SizedBox(height: 16),
+        FilledButton(onPressed: next, child: const Text('Continuar')),
+        TextButton(
+          onPressed: () => setState(() {
+            register = !register;
+            error = null;
+          }),
+          child: Text(register ? 'Já tenho conta' : 'Criar conta'),
+        ),
+      ]);
+    } else {
+      final title = step == 3
+          ? 'Código SMS enviado para +$phone'
+          : step == 2
+              ? 'Confirme o PIN'
+              : (register ? 'Crie um PIN de 6 dígitos' : 'Introduza o seu PIN');
+      body = PinPad(
+          key: ValueKey('$register-$step'),
+          title: title,
+          error: error,
+          onComplete: pinDone);
+    }
+    return _Frame(
+        subtitle: register ? 'Crie a sua conta' : 'Entre na sua conta',
+        child: body);
   }
 }
 

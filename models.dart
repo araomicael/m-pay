@@ -27,25 +27,28 @@ class Tx {
     return '$d/$m/${when.year}';
   }
 
-  Map<String, dynamic> toJson() => {
-        'cur': cur,
-        'title': title,
-        'amt': amt,
-        'when': when.millisecondsSinceEpoch,
-        'emoji': emoji,
-      };
-
-  factory Tx.fromJson(Map<String, dynamic> j) => Tx(
-        j['cur'] as String,
-        j['title'] as String,
-        (j['amt'] as num).toDouble(),
-        DateTime.fromMillisecondsSinceEpoch(j['when'] as int),
-        j['emoji'] as String,
-      );
+  /// Linha vinda do servidor (tabela transactions com wallets(currency)).
+  factory Tx.fromRow(Map r) {
+    final kind = r['kind'] as String;
+    final emoji = {'topup': '➕', 'send': '↗️', 'receive': '↙️'}[kind] ?? '⇄';
+    return Tx(
+      (r['wallets'] as Map)['currency'] as String,
+      r['title'] as String,
+      double.parse(r['amount'].toString()),
+      DateTime.parse(r['created_at'] as String).toLocal(),
+      emoji,
+    );
+  }
 }
 
-// Taxas simuladas (valor em USD). Mais tarde podem vir de uma API.
-const rate = {'USD': 1.0, 'EUR': 1.08, 'GBP': 1.27, 'BTC': 97000.0};
+// Taxas só para a pré-visualização da troca (o servidor usa a tabela rates).
+const rate = {
+  'AOA': 0.0011,
+  'USD': 1.0,
+  'EUR': 1.08,
+  'GBP': 1.27,
+  'BTC': 97000.0,
+};
 
 String num2(double v) {
   final p = v.abs().toStringAsFixed(2).split('.');
@@ -53,24 +56,16 @@ String num2(double v) {
   return '$i.${p[1]}';
 }
 
-String fmt(Acc a, double v) =>
-    a.code == 'BTC' ? '₿${v.abs().toStringAsFixed(5)}' : '${a.sym}${num2(v)}';
+String fmt(Acc a, double v) {
+  if (a.code == 'BTC') return '₿${v.abs().toStringAsFixed(5)}';
+  if (a.code == 'AOA') return 'Kz ${num2(v)}';
+  return '${a.sym}${num2(v)}';
+}
 
 List<Acc> defaultAccs() => [
-      Acc('USD', r'$', const Color(0xFF2775CA), 1021.65),
-      Acc('EUR', '€', const Color(0xFF4F46E5), 2742.10),
-      Acc('GBP', '£', const Color(0xFF7C3AED), 915.40),
-      Acc('BTC', '₿', const Color(0xFFF7931A), 0.0423),
+      Acc('AOA', 'Kz', const Color(0xFFC8102E), 0),
+      Acc('USD', r'$', const Color(0xFF2775CA), 0),
+      Acc('EUR', '€', const Color(0xFF4F46E5), 0),
+      Acc('GBP', '£', const Color(0xFF7C3AED), 0),
+      Acc('BTC', '₿', const Color(0xFFF7931A), 0),
     ];
-
-List<Tx> defaultTxs() {
-  DateTime ago(int d) => DateTime.now().subtract(Duration(days: d));
-  return [
-    Tx('USD', 'Supermercado', -42.30, ago(0), '🛒'),
-    Tx('USD', 'Salário', 850, ago(1), '💼'),
-    Tx('USD', 'Streaming', -9.99, ago(1), '🎬'),
-    Tx('EUR', 'Voo Lisboa', -210, ago(3), '✈️'),
-    Tx('GBP', 'Livraria', -24.50, ago(5), '📚'),
-    Tx('BTC', 'Compra BTC', 0.0012, ago(6), '₿'),
-  ];
-}

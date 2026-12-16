@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'i18n.dart' show tr;
+
 const kGreen = Color(0xFF12B76A);
 
 class Acc {
@@ -10,18 +12,18 @@ class Acc {
 }
 
 class Tx {
-  final String cur, title, emoji;
+  final String id, kind, cur, title, emoji;
   final double amt;
   final DateTime when;
-  Tx(this.cur, this.title, this.amt, this.when, this.emoji);
+  Tx(this.id, this.kind, this.cur, this.title, this.amt, this.when, this.emoji);
 
   String get date {
     final n = DateTime.now();
     final diff = DateTime(n.year, n.month, n.day)
         .difference(DateTime(when.year, when.month, when.day))
         .inDays;
-    if (diff <= 0) return 'Hoje';
-    if (diff == 1) return 'Ontem';
+    if (diff <= 0) return tr('Hoje');
+    if (diff == 1) return tr('Ontem');
     final d = when.day.toString().padLeft(2, '0');
     final m = when.month.toString().padLeft(2, '0');
     return '$d/$m/${when.year}';
@@ -32,6 +34,8 @@ class Tx {
     final kind = r['kind'] as String;
     final emoji = {'topup': '➕', 'send': '↗️', 'receive': '↙️'}[kind] ?? '⇄';
     return Tx(
+      r['id'].toString(),
+      kind,
       (r['wallets'] as Map)['currency'] as String,
       r['title'] as String,
       double.parse(r['amount'].toString()),
@@ -69,3 +73,8 @@ List<Acc> defaultAccs() => [
       Acc('GBP', '£', const Color(0xFF7C3AED), 0),
       Acc('BTC', '₿', const Color(0xFFF7931A), 0),
     ];
+
+String fmtDateTime(DateTime d) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${two(d.day)}/${two(d.month)}/${d.year} ${two(d.hour)}:${two(d.minute)}';
+}

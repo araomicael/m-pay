@@ -1,6 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'bio.dart';
+import 'i18n.dart';
 import 'models.dart';
 import 'storage.dart';
 
@@ -308,9 +310,9 @@ class _AuthScreenState extends State<AuthScreen> {
             keyboardType: TextInputType.phone,
             decoration: InputDecoration(
                 border: const OutlineInputBorder(),
-                labelText: 'Número de telemóvel',
+                labelText: tr('Número de telemóvel'),
                 prefixText: '+244 ',
-                errorText: error),
+                errorText: error == null ? null : tr(error!)),
           ),
         ),
         if (register) ...[
@@ -320,8 +322,9 @@ class _AuthScreenState extends State<AuthScreen> {
             child: TextField(
               controller: nameC,
               textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                  border: OutlineInputBorder(), labelText: 'O seu nome'),
+              decoration: InputDecoration(
+                  border: const OutlineInputBorder(),
+                  labelText: tr('O seu nome')),
             ),
           ),
         ],
@@ -337,7 +340,7 @@ class _AuthScreenState extends State<AuthScreen> {
       ]);
     } else {
       final title = step == 3
-          ? 'Código SMS enviado para +$phone'
+          ? '${tr('Código SMS enviado para')} +$phone'
           : step == 2
               ? 'Confirme o PIN'
               : (register ? 'Crie um PIN de 6 dígitos' : 'Introduza o seu PIN');
@@ -371,11 +374,23 @@ class _LoginScreenState extends State<LoginScreen> {
   DateTime? lockUntil;
   String? error;
 
+  @override
+  void initState() {
+    super.initState();
+    if (widget.store.bio) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _bio());
+    }
+  }
+
+  Future<void> _bio() async {
+    if (await biometricAuth() && mounted) widget.onDone();
+  }
+
   void check(String p) {
     final now = DateTime.now();
     if (lockUntil != null && now.isBefore(lockUntil!)) {
       final s = lockUntil!.difference(now).inSeconds + 1;
-      setState(() => error = 'Muitas tentativas. Aguarde ${s}s.');
+      setState(() => error = '${tr('Muitas tentativas. Aguarde')} ${s}s.');
       return;
     }
     if (widget.store.checkPin(p)) {
@@ -386,9 +401,10 @@ class _LoginScreenState extends State<LoginScreen> {
     if (fails >= 5) {
       fails = 0;
       lockUntil = now.add(const Duration(seconds: 30));
-      setState(() => error = 'Muitas tentativas. Aguarde 30s.');
+      setState(() => error = '${tr('Muitas tentativas. Aguarde')} 30s.');
     } else {
-      setState(() => error = 'PIN errado. Restam ${5 - fails} tentativas.');
+      setState(() => error =
+          '${tr('PIN errado. Restam')} ${5 - fails} ${tr('tentativas.')}');
     }
   }
 
@@ -418,9 +434,14 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return _Frame(
-      subtitle: 'Olá, ${widget.store.name}',
+      subtitle: '${tr('Olá')}, ${widget.store.name}',
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         PinPad(title: 'Introduza o seu PIN', error: error, onComplete: check),
+        if (widget.store.bio)
+          TextButton.icon(
+              onPressed: _bio,
+              icon: const Icon(Icons.fingerprint),
+              label: const Text('Usar impressão digital / rosto')),
         TextButton(onPressed: forgot, child: const Text('Esqueci o PIN')),
       ]),
     );

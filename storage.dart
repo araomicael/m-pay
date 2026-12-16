@@ -12,7 +12,8 @@ class Store {
 
   String name = '', phone = '';
   String _salt = '', _hash = '';
-  bool hide = false, frozen = false, showNum = false;
+  bool hide = false, frozen = false, showNum = false, bio = false;
+  String lang = 'pt';
   bool? dark; // null = seguir o sistema
 
   bool get hasUser => _hash.isNotEmpty;
@@ -28,6 +29,8 @@ class Store {
     s.hide = p.getBool('hide') ?? false;
     s.frozen = p.getBool('frozen') ?? false;
     s.showNum = p.getBool('showNum') ?? false;
+    s.bio = p.getBool('bio') ?? false;
+    s.lang = p.getString('lang') ?? 'pt';
     if (p.containsKey('dark')) s.dark = p.getBool('dark');
     return s;
   }
@@ -36,6 +39,8 @@ class Store {
     await _p.setBool('hide', hide);
     await _p.setBool('frozen', frozen);
     await _p.setBool('showNum', showNum);
+    await _p.setBool('bio', bio);
+    await _p.setString('lang', lang);
     if (dark == null) {
       await _p.remove('dark');
     } else {
@@ -62,6 +67,7 @@ class Store {
 
   Future<void> resetAll() async {
     await _p.clear();
+    await _p.setString('lang', lang);
     name = '';
     phone = '';
     _salt = '';
@@ -69,6 +75,7 @@ class Store {
     hide = false;
     frozen = false;
     showNum = false;
+    bio = false;
     dark = null;
   }
 }

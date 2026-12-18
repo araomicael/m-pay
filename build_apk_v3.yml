@@ -1,0 +1,70 @@
+name: Build APK M-Pay v3
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # Se enviaste os ficheiros todos para a raiz (pelo telemóvel),
+      # isto arruma-os nas pastas certas.
+      - name: Organizar ficheiros
+        run: |
+          # Se o Android juntou "(1)" ao nome, tira-o (o ficheiro mais novo ganha)
+          for f in *\ \(*\).*; do
+            [ -e "$f" ] || continue
+            b="${f%% (*}"; e="${f##*.}"
+            mv -f "$f" "$b.$e"
+          done
+          if ls *.dart >/dev/null 2>&1; then mkdir -p lib && mv *.dart lib/; fi
+          if [ -f icon.png ]; then mkdir -p assets && mv icon.png assets/icon.png; fi
+
+      - name: Criar projeto Android
+        run: flutter create . --platforms=android --project-name m_pay --org com.mpay
+
+      - name: Nome da app
+        run: sed -i 's/android:label="[^"]*"/android:label="M-Pay"/' android/app/src/main/AndroidManifest.xml
+
+      - name: Permissão de internet
+        run: |
+          f=android/app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.INTERNET' "$f" || sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' "$f"
+          grep -n "INTERNET" "$f"
+
+      - name: Biometria (permissão e atividade)
+        run: |
+          f=android/app/src/main/AndroidManifest.xml
+          grep -q 'USE_BIOMETRIC' "$f" || sed -i 's|<application|<uses-permission android:name="android.permission.USE_BIOMETRIC"/>\n    <application|' "$f"
+          k=$(find android -name MainActivity.kt | head -n 1)
+          sed -i 's/FlutterActivity()/FlutterFragmentActivity()/; s/io.flutter.embedding.android.FlutterActivity/io.flutter.embedding.android.FlutterFragmentActivity/' "$k"
+          cat "$k"
+
+      - name: Câmara (permissão)
+        run: |
+          f=android/app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.CAMERA' "$f" || sed -i 's|<application|<uses-permission android:name="android.permission.CAMERA"/>\n    <application|' "$f"
+          grep -n "uses-permission" "$f"
+
+      - run: flutter pub get
+      - run: dart run flutter_launcher_icons
+      - run: flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M-Pay-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
